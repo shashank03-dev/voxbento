@@ -849,7 +849,7 @@ async def test_a_result_from_a_replaced_nvidia_stream_is_not_published(monkeypat
 
 @pytest.mark.anyio
 async def test_stopping_nvidia_does_not_wait_for_a_stalled_listener(monkeypatch):
-    """A caption stuck on a listener that stopped reading must not hold the booth's stop up."""
+    """A caption stuck on a listener must not hold the booth's stop up, or go out after the stop."""
     client = _riva(bytearray(), [])
 
     def streaming_response_generator(self, audio_chunks, streaming_config):
@@ -863,10 +863,13 @@ async def test_stopping_nvidia_does_not_wait_for_a_stalled_listener(monkeypatch)
     monkeypatch.setitem(sys.modules, "riva.client", client)
     monkeypatch.setattr("portal.config.settings.nvidia_function_id", "fn")
     sending = asyncio.Event()
+    release = asyncio.Event()
+    delivered = []
 
     async def broadcast(booth_id, message):
         sending.set()
-        await asyncio.Event().wait()  # never delivered
+        await release.wait()
+        delivered.append(message)
 
     pipe = AudioPipe()
     pipe.write(b"\0" * 4096 * 20)
@@ -878,6 +881,9 @@ async def test_stopping_nvidia_does_not_wait_for_a_stalled_listener(monkeypatch)
         run.cancel()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(run, 2)
+        release.set()
+        await asyncio.sleep(0.1)
+        assert delivered == []
     finally:
         pipe.close()
 

@@ -158,11 +158,14 @@ class NVIDIAProvider(TranscriptionProvider):
                 finally:
                     stop_event.set()
                     # Publish what this stream recognised before it returns or the next one starts. A stop
-                    # doesn't wait for it: a listener that stopped reading would hold the booth's stop up.
+                    # drops it instead: a listener that stopped reading would hold the booth's stop up.
                     with pending_lock:
                         ended.set()
                         unpublished = list(pending)
-                    if not asyncio.current_task().cancelling():
+                    if asyncio.current_task().cancelling():
+                        for future in unpublished:
+                            future.cancel()
+                    else:
                         await asyncio.gather(*map(asyncio.wrap_future, unpublished), return_exceptions=True)
 
             except Exception as e:
