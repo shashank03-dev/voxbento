@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -313,13 +316,20 @@ async def test_refused_for_a_one_way_booth_and_an_unknown_one(room):
     assert ws.sent == [{"type": "booth:error", "message": "This booth is not two-way."}]
 
 
+@pytest.mark.parametrize("module", ["portal.room_setup", "portal.websockets.manager"])
+def test_room_setup_and_the_socket_manager_import_on_their_own(module):
+    # Each reaches the other through the transcription worker, so a top-level import either way breaks one.
+    root = Path(__file__).resolve().parent.parent
+    subprocess.run([sys.executable, "-c", f"import {module}"], cwd=root, check=True, capture_output=True)
+
+
 @pytest.mark.anyio
 async def test_a_failed_return_language_read_refuses_the_switch(room, monkeypatch):
     async def broken(_booth_id):
         raise SQLAlchemyError("down")
 
     ana = await join(room, "th", "Ana")
-    monkeypatch.setattr(manager_module, "load_booth_return_language", broken)
+    monkeypatch.setattr("portal.room_setup.load_booth_return_language", broken)
     assert await set_output(room, "th", ana, "return") == [
         {"type": "booth:error", "message": "Could not switch the channel. Try again."}
     ]

@@ -43,7 +43,6 @@ from portal.booth_state import ANY_ACTIVE, OUTPUTS, RETURN
 from portal.config import settings
 from portal.globals import booths
 from portal.roles import ALL_ROLES, INTERPRETER, can_set_active
-from portal.room_setup import load_booth_return_language
 from portal.tasks import track_task
 from portal.utils import _ensure_mediamtx_path
 from portal.webhooks.events import BOOTH_INTERPRETER_JOINED
@@ -1261,8 +1260,11 @@ async def _handle_set_output(ws: WebSocket, session: Session, data: dict) -> Non
     if set(data) != {"type", "output"} or output not in OUTPUTS:
         await ws.send_text(json.dumps({"type": "booth:error", "message": "Send output as 'primary' or 'return'."}))
         return
+    # Imported here: room setup imports this module by way of the transcription worker.
+    from portal import room_setup
+
     try:
-        return_language = await load_booth_return_language(session.booth_id)
+        return_language = await room_setup.load_booth_return_language(session.booth_id)
     except SQLAlchemyError:
         # Fail closed but keep the socket: a database blip must not disconnect the booth.
         logger.warning("Could not read the return language of booth %s", session.booth_id, exc_info=True)
