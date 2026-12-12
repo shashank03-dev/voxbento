@@ -142,14 +142,14 @@ def test_choices_leave_out_languages_the_floor_translation_model_cannot_translat
         RoomTranslationLanguage(language_code="de", language_name="German", enabled=True),
         RoomTranslationLanguage(language_code="no", language_name="Norwegian", enabled=True),
     ]
-    booths = [type("Booth", (), {"language_code": code})() for code in ("th", "az")]
+    booths = [type("Booth", (), {"language_code": code})() for code in ("th", "la")]
     hall.floor_translation_enabled = False
     hall.floor_translation_provider, hall.floor_translation_model = "local", "nllb-200-distilled-600M"
-    assert floor_language.choices(hall, booths) == ["en", "th", "az", "de", "no"], "translation off: every language"
+    assert floor_language.choices(hall, booths) == ["en", "th", "la", "de", "no"], "translation off: every language"
     hall.floor_translation_enabled = True
-    assert floor_language.choices(hall, booths) == ["en", "th", "de"], "NLLB has no Azerbaijani or Norwegian code"
+    assert floor_language.choices(hall, booths) == ["en", "th", "de"], "NLLB has no Latin or Norwegian code"
     hall.floor_translation_provider, hall.floor_translation_model = "openai", "gpt-4o-mini"
-    assert floor_language.choices(hall, booths) == ["en", "th", "az", "de", "no"], "a service without a fixed list"
+    assert floor_language.choices(hall, booths) == ["en", "th", "la", "de", "no"], "a service without a fixed list"
 
 
 # ── Mission Control ──────────────────────────────────────────────────────
@@ -238,12 +238,12 @@ async def test_a_language_floor_translation_cannot_translate_from_is_refused_wit
         hall = await s.get(Room, world["room"])
         hall.floor_translation_enabled = True
         hall.floor_translation_provider, hall.floor_translation_model = "local", "nllb-200-distilled-600M"
-        await create_booth(s, event_id=world["event"], room_id=hall.id, language_code="az", language_name="Azerbaijani")
+        await create_booth(s, event_id=world["event"], room_id=hall.id, language_code="la", language_name="Latin")
     async with client(world["admin"]) as c:
-        refused = await c.post(f"/api/rooms/{world['room']}/floor-language", json={"language_code": "az"})
+        refused = await c.post(f"/api/rooms/{world['room']}/floor-language", json={"language_code": "la"})
         unknown = await c.post(f"/api/rooms/{world['room']}/floor-language", json={"language_code": "fr"})
     assert refused.status_code == 400
-    assert "doesn't support Azerbaijani" in refused.json()["detail"]
+    assert "doesn't support Latin" in refused.json()["detail"]
     assert unknown.json()["detail"] == "Pick the room's spoken language or one of its listener languages."
     assert await stored_override(world["room"]) is None
 

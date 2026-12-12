@@ -70,6 +70,15 @@ def _reset_floor_language():
     floor_language._applied.clear()
 
 
+@pytest.fixture(autouse=True)
+def _reset_translation_metrics():
+    from portal.translations.metrics import translation_metrics
+
+    translation_metrics.clear()
+    yield
+    translation_metrics.clear()
+
+
 @pytest.fixture(params=["asyncio"])
 def anyio_backend(request):
     return request.param
