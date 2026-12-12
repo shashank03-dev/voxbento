@@ -290,7 +290,9 @@ async def test_room_without_floor_source(seed):
 async def test_meeting_link_without_the_agent_is_not_floor_audio(seed):
     from portal.room_setup import default_jitsi_url
 
-    await _update_room(seed["room_id"], jitsi_url=default_jitsi_url("floorcon", "Main Hall"), floor_language_code="en")
+    await _update_room(
+        seed["room_id"], jitsi_url=default_jitsi_url("floorcon", seed["room_id"], "Main Hall"), floor_language_code="en"
+    )
     data = await _listener_data(seed["owner"])
     assert _entry(data, "th")["floor_fallback"] is None
     assert _entry(data, "floor") is None, "a saved meeting link alone does not list the floor"
