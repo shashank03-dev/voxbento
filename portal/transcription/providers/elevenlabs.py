@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential
 from websockets.exceptions import InvalidStatus
 
+from portal.transcription.aggregator import CaptionAggregator, RunningTranscript
 from portal.transcription.providers.base import (
     BoothTranscriptionState,
     ProviderConfig,
@@ -48,14 +49,24 @@ def fit_keyterms(terms: Sequence[str]) -> list[str]:
     return fit_speech_terms(terms, max_terms=MAX_KEYTERMS, budget=MAX_KEYTERM_CHARS, cost=keyterm_cost)
 
 
-def build_realtime_url(model: str, language_code: str, keyterms: Sequence[str] = ()) -> str:
-    params = [
-        ("model_id", model),
-        ("language_code", language_code),
-        ("audio_format", "pcm_16000"),
-        ("commit_strategy", "vad"),
-    ]
+def build_realtime_url(
+    model: str,
+    language_code: str | None,
+    keyterms: Sequence[str] = (),
+) -> str:
+    params: list[tuple[str, str]] = [("model_id", model)]
+
+    if language_code and language_code != "floor":
+        params.append(("language_code", language_code))
+
+    params.extend(
+        [
+            ("audio_format", "pcm_16000"),
+            ("commit_strategy", "vad"),
+        ]
+    )
     params.extend(("keyterms", term) for term in keyterms)
+
     return f"{REALTIME_URL}?{urlencode(params)}"
 
 
@@ -116,8 +127,6 @@ class ElevenLabsProvider(TranscriptionProvider):
     ) -> None:
         import websockets
 
-        from portal.transcription.aggregator import CaptionAggregator
-
         aggregator = CaptionAggregator(broadcast_callback, room_id=room_id)
         api_key = config.get_key()
         if not api_key:
@@ -131,6 +140,7 @@ class ElevenLabsProvider(TranscriptionProvider):
         keyterms = fit_keyterms(config.keyterms) if config.keyterms else await load_keyterms(room_id)
         if keyterms:
             logger.info("[%s] ElevenLabs listening for %d glossary terms", booth_id, len(keyterms))
+
         url = build_realtime_url(model_variant, language_code, keyterms)
         headers = {"xi-api-key": api_key}
 
@@ -143,6 +153,8 @@ class ElevenLabsProvider(TranscriptionProvider):
 
                 async with websockets.connect(url, additional_headers=headers) as ws:
                     consecutive_errors = 0
+                    # Partial transcripts are the whole segment so far (see RunningTranscript).
+                    running = RunningTranscript(aggregator, booth_id)
 
                     # Wait for session initialization before sending audio
                     init_msg = await ws.recv()
@@ -193,15 +205,9 @@ class ElevenLabsProvider(TranscriptionProvider):
                                     message_type == "committed_transcript"
                                     or message_type == "committed_transcript_with_timestamps"
                                 ):
-                                    text = data.get("text", "").strip()
-                                    if text:
-                                        await aggregator.handle_final(booth_id, text)
-                                    else:
-                                        await aggregator.handle_clear(booth_id)
+                                    await running.final(data.get("text", ""))
                                 elif message_type == "partial_transcript":
-                                    text = data.get("text", "").strip()
-                                    if text:
-                                        await aggregator.handle_partial(booth_id, text)
+                                    await running.interim(data.get("text", ""))
                                 elif message_type and "error" in message_type:
                                     logger.error(f"[{booth_id}] ElevenLabs Realtime Error: {data}")
                         except Exception as e:
